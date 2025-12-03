@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<!--
+  MarkdownWiki v1.0.0
+  A Wikipedia-style Markdown Browser
+
+  A single-file web app that lets you browse a folder of markdown files
+  like Wikipedia. Simply open this file in a browser and load your notes.
+
+  Features:
+  - Wikipedia-inspired clean interface
+  - YAML frontmatter displayed as infobox
+  - Obsidian-style [[wiki links]] support
+  - LaTeX math rendering ($inline$ and $$block$$)
+  - Auto-generated table of contents with scroll spy
+  - Full-text fuzzy search across all pages
+  - Keyboard navigation (Ctrl+K to search)
+  - Index page with document overview
+  - Responsive design (mobile-friendly)
+  - Works offline (after initial CDN load)
+  - No build step or server required
+  - Print-friendly styles
+
+  Browser Support:
+  - Chrome, Edge (full support with File System Access API)
+  - Firefox, Safari (fallback folder picker)
+
+  Usage:
+  1. Open this file in a modern browser
+  2. Click "Load Folder" or drag-drop a folder
+  3. Browse your markdown files!
+
+  License: MIT
+-->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Browse markdown files like Wikipedia - A single-file markdown wiki browser">
+    <meta name="keywords" content="markdown, wiki, browser, notes, documentation">
+    <meta name="author" content="MarkdownWiki">
+    <meta name="theme-color" content="#3366cc">
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="MarkdownWiki">
+    <meta property="og:description" content="Browse your markdown files like Wikipedia">
+    <meta property="og:type" content="website">
+
+    <title>MarkdownWiki</title>
+
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%233366cc' rx='12' width='100' height='100'/><text x='50' y='68' text-anchor='middle' fill='white' font-family='Georgia,serif' font-size='55' font-weight='bold'>W</text></svg>">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%233366cc' rx='12' width='100' height='100'/><text x='50' y='68' text-anchor='middle' fill='white' font-family='Georgia,serif' font-size='55' font-weight='bold'>W</text></svg>">
+
+    <!-- Dependencies (pinned versions for stability) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+
+    <style>
+        /* ===== CSS Variables ===== */
+        :root {
+            --color-primary: #3366cc;
+            --color-primary-dark: #2a4b8d;
+            --color-primary-darker: #1a3a7d;
+            --color-text: #202122;
+            --color-text-muted: #54595d;
+            --color-text-light: #72777d;
+            --color-link: #3366cc;
+            --color-link-visited: #795cb2;
+            --color-link-red: #ba0000;
+            --color-bg: #f8f9fa;
+            --color-bg-white: #ffffff;
+            --color-border: #a2a9b1;
+            --color-border-light: #c8ccd1;
+            --color-border-lighter: #eaecf0;
+            --color-highlight: #fff3a8;
+            --color-infobox: #ccccff;
+            --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', sans-serif;
+            --font-serif: 'Linux Libertine', 'Georgia', 'Times', serif;
+            --font-mono: 'SF Mono', 'Consolas', 'Liberation Mono', monospace;
+            --header-height: 50px;
+            --sidebar-width: 220px;
+            --content-max-width: 960px;
+            --toc-width: 200px;
+        }
+
+        /* ===== Reset & Base ===== */
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--color-bg);
+            color: var(--color-text);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        /* ===== Header ===== */
+        .header {
+            background: var(--color-bg-white);
+            border-bottom: 1px solid var(--color-border);
+            padding: 0 1rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+            height: var(--header-height);
+        }
+
+        .logo {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--color-text);
+            text-decoration: none;
+            white-space: nowrap;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .logo:hover {
+            text-decoration: none;
+        }
+
+        .logo span {
+            color: var(--color-primary);
+        }
+
+        .search-box {
+            flex: 1;
+            max-width: 400px;
+            position: relative;
+        }
+
+        .search-box input {
+            width: 100%;
+            padding: 0.5rem 0.75rem;
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        .search-box input:focus {
+            outline: none;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 3px rgba(51, 102, 204, 0.15);
+        }
+
+        .search-box input::placeholder {
+            color: var(--color-text-light);
+        }
+
+        /* ===== Search Results ===== */
+        .search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: var(--color-bg-white);
+            border: 1px solid var(--color-border);
+            border-top: none;
+            border-radius: 0 0 4px 4px;
+            max-height: 70vh;
+            overflow-y: auto;
+            z-index: 200;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+            display: none;
+        }
+
+        .search-results.active {
+            display: block;
+        }
+
+        .search-result {
+            padding: 0.75rem 1rem;
+            cursor: pointer;
+            border-bottom: 1px solid var(--color-border-lighter);
+            transition: background 0.1s;
+        }
+
+        .search-result:last-of-type {
+            border-bottom: none;
+        }
+
+        .search-result:hover,
+        .search-result.selected {
+            background: #eaf3ff;
+        }
+
+        .search-result-title {
+            font-weight: 600;
+            color: var(--color-link);
+            margin-bottom: 0.25rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .search-result-folder {
+            font-size: 0.75rem;
+            color: var(--color-text-light);
+            font-weight: normal;
+            background: var(--color-border-lighter);
+            padding: 0.1rem 0.4rem;
+            border-radius: 3px;
+        }
+
+        .search-result-snippet {
+            font-size: 0.85rem;
+            color: var(--color-text-muted);
+            line-height: 1.5;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .search-result-snippet mark {
+            background: var(--color-highlight);
+            color: inherit;
+            padding: 0 2px;
+            border-radius: 2px;
+        }
+
+        .search-no-results {
+            padding: 1.5rem;
+            text-align: center;
+            color: var(--color-text-light);
+        }
+
+        .search-hint {
+            padding: 0.5rem 1rem;
+            font-size: 0.8rem;
+            color: var(--color-text-light);
+            background: var(--color-bg);
+            border-top: 1px solid var(--color-border-lighter);
+        }
+
+        /* ===== Buttons ===== */
+        .btn {
+            background: var(--color-primary);
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-family: inherit;
+            white-space: nowrap;
+            transition: background 0.15s;
+        }
+
+        .btn:hover {
+            background: var(--color-primary-dark);
+        }
+
+        .btn:active {
+            background: var(--color-primary-darker);
+        }
+
+        .btn:focus-visible {
+            outline: 2px solid var(--color-primary);
+            outline-offset: 2px;
+        }
+
+        /* ===== Layout ===== */
+        .container {
+            display: flex;
+            margin-top: var(--header-height);
+            min-height: calc(100vh - var(--header-height));
+        }
+
+        /* ===== Sidebar ===== */
+        .sidebar {
+            width: var(--sidebar-width);
+            background: var(--color-bg);
+            border-right: 1px solid var(--color-border);
+            padding: 1rem;
+            position: fixed;
+            top: var(--header-height);
+            bottom: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        .sidebar h3 {
+            font-size: 0.8rem;
+            color: var(--color-text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 0.75rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--color-border-light);
+        }
+
+        .file-list {
+            list-style: none;
+        }
+
+        .file-list li {
+            margin: 0.2rem 0;
+        }
+
+        .file-list a {
+            color: var(--color-link);
+            text-decoration: none;
+            font-size: 0.9rem;
+            display: block;
+            padding: 0.25rem 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            border-radius: 2px;
+        }
+
+        .file-list a:hover {
+            text-decoration: underline;
+        }
+
+        .file-list a.active {
+            font-weight: 600;
+            color: var(--color-text);
+            background: var(--color-border-lighter);
+            margin: 0 -0.5rem;
+            padding: 0.25rem 0.5rem;
+        }
+
+        .folder-name {
+            font-weight: 600;
+            color: var(--color-text);
+            margin-top: 1rem;
+            margin-bottom: 0.25rem;
+            font-size: 0.85rem;
+        }
+
+        .folder-name:first-child {
+            margin-top: 0;
+        }
+
+        /* ===== Main Content ===== */
+        .main {
+            flex: 1;
+            margin-left: var(--sidebar-width);
+            background: var(--color-bg-white);
+            min-height: calc(100vh - var(--header-height));
+        }
+
+        .content {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* ===== Article Typography ===== */
+        .content h1 {
+            font-size: 1.9rem;
+            font-weight: normal;
+            font-family: var(--font-serif);
+            border-bottom: 1px solid var(--color-border);
+            padding-bottom: 0.25rem;
+            margin-bottom: 1rem;
+        }
+
+        .content h2 {
+            font-size: 1.5rem;
+            font-weight: normal;
+            font-family: var(--font-serif);
+            border-bottom: 1px solid var(--color-border);
+            padding-bottom: 0.2rem;
+            margin: 1.75rem 0 0.75rem;
+        }
+
+        .content h3 {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin: 1.5rem 0 0.5rem;
+        }
+
+        .content h4, .content h5, .content h6 {
+            font-size: 1rem;
+            font-weight: bold;
+            margin: 1.25rem 0 0.5rem;
+        }
+
+        .content p {
+            margin: 0.75em 0;
+        }
+
+        .content a {
+            color: var(--color-link);
+            text-decoration: none;
+        }
+
+        .content a:hover {
+            text-decoration: underline;
+        }
+
+        .content a:visited {
+            color: var(--color-link-visited);
+        }
+
+        .content a[target="_blank"]::after {
+            content: " ↗";
+            font-size: 0.75em;
+            color: var(--color-text-muted);
+            vertical-align: super;
+        }
+
+        .content a.internal-link,
+        .content a.internal-link:visited {
+            color: var(--color-link);
+        }
+
+        .content a.internal-link::after {
+            content: none;
+        }
+
+        .content a.internal-link.not-found {
+            color: var(--color-link-red);
+        }
+
+        .content ul, .content ol {
+            margin: 0.75em 0 0.75em 1.5rem;
+        }
+
+        .content li {
+            margin: 0.25em 0;
+        }
+
+        .content blockquote {
+            border-left: 4px solid var(--color-border);
+            margin: 1em 0;
+            padding: 0.5em 1em;
+            background: var(--color-bg);
+            color: var(--color-text-muted);
+        }
+
+        .content pre {
+            background: var(--color-bg);
+            border: 1px solid var(--color-border-lighter);
+            padding: 1rem;
+            overflow-x: auto;
+            margin: 1em 0;
+            font-family: var(--font-mono);
+            font-size: 0.875rem;
+            border-radius: 4px;
+            line-height: 1.5;
+        }
+
+        .content code {
+            background: var(--color-bg);
+            padding: 0.15em 0.35em;
+            font-family: var(--font-mono);
+            font-size: 0.9em;
+            border-radius: 3px;
+        }
+
+        .content pre code {
+            background: none;
+            padding: 0;
+            font-size: inherit;
+        }
+
+        .content table {
+            border-collapse: collapse;
+            margin: 1em 0;
+            width: auto;
+            max-width: 100%;
+            overflow-x: auto;
+            display: block;
+        }
+
+        .content th, .content td {
+            border: 1px solid var(--color-border);
+            padding: 0.5rem 0.75rem;
+            text-align: left;
+        }
+
+        .content th {
+            background: var(--color-bg);
+            font-weight: 600;
+        }
+
+        .content img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 4px;
+        }
+
+        .content hr {
+            border: none;
+            border-top: 1px solid var(--color-border);
+            margin: 2rem 0;
+        }
+
+        /* ===== Math (KaTeX) ===== */
+        .content .katex-display {
+            margin: 1.25em 0;
+            overflow-x: auto;
+            overflow-y: hidden;
+            padding: 0.5rem 0;
+        }
+
+        .content .katex {
+            font-size: 1.1em;
+        }
+
+        .content .math-error {
+            color: var(--color-link-red);
+            background: #ffeeee;
+            padding: 0.25rem 0.5rem;
+            border-radius: 3px;
+            font-family: var(--font-mono);
+            font-size: 0.9em;
+        }
+
+        /* ===== Welcome Screen ===== */
+        .welcome {
+            text-align: center;
+            padding: 4rem 2rem;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .welcome h1 {
+            border: none;
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+            color: var(--color-text);
+        }
+
+        .welcome > p {
+            color: var(--color-text-muted);
+            font-size: 1.1rem;
+            margin-bottom: 2rem;
+        }
+
+        .drop-zone {
+            border: 2px dashed var(--color-border);
+            border-radius: 12px;
+            padding: 3rem 2rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background: var(--color-bg-white);
+        }
+
+        .drop-zone:hover,
+        .drop-zone:focus-visible {
+            border-color: var(--color-primary);
+            background: #f8faff;
+        }
+
+        .drop-zone.drag-over {
+            border-color: var(--color-primary);
+            background: #eef4ff;
+            transform: scale(1.01);
+        }
+
+        .drop-zone-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .drop-zone p {
+            font-size: 1.1rem;
+            color: var(--color-text);
+            margin: 0;
+        }
+
+        .drop-zone .hint {
+            font-size: 0.9rem;
+            color: var(--color-text-light);
+            margin-top: 0.5rem;
+        }
+
+        .keyboard-hint {
+            margin-top: 2.5rem;
+            font-size: 0.9rem;
+            color: var(--color-text-light);
+        }
+
+        .keyboard-hint kbd {
+            background: var(--color-bg);
+            border: 1px solid var(--color-border-light);
+            border-radius: 4px;
+            padding: 0.2rem 0.5rem;
+            font-family: inherit;
+            font-size: 0.85em;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+        }
+
+        /* ===== Index Page ===== */
+        .index-page {
+            padding: 1rem 0;
+        }
+
+        .index-header {
+            text-align: center;
+            padding: 2rem 0 2.5rem;
+            border-bottom: 1px solid var(--color-border-lighter);
+            margin-bottom: 2rem;
+        }
+
+        .index-header h1 {
+            font-size: 2.2rem;
+            margin-bottom: 0.5rem;
+            border: none;
+        }
+
+        .index-header > p {
+            color: var(--color-text-muted);
+            font-size: 1.1rem;
+        }
+
+        .index-stats {
+            display: flex;
+            justify-content: center;
+            gap: 3rem;
+            margin-top: 1.5rem;
+        }
+
+        .index-stat {
+            text-align: center;
+        }
+
+        .index-stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--color-primary);
+            line-height: 1.2;
+        }
+
+        .index-stat-label {
+            font-size: 0.8rem;
+            color: var(--color-text-light);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .index-search-prompt {
+            text-align: center;
+            padding: 1.25rem;
+            background: var(--color-bg);
+            border-radius: 8px;
+            margin-bottom: 2rem;
+        }
+
+        .index-search-prompt p {
+            color: var(--color-text-muted);
+            margin: 0;
+        }
+
+        .index-search-prompt kbd {
+            background: var(--color-bg-white);
+            border: 1px solid var(--color-border-light);
+            border-radius: 4px;
+            padding: 0.15rem 0.4rem;
+            font-family: inherit;
+            font-size: 0.9em;
+        }
+
+        .index-section {
+            margin-bottom: 2.5rem;
+        }
+
+        .index-section h2 {
+            font-size: 1.3rem;
+            margin-bottom: 1rem;
+        }
+
+        .index-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+
+        .index-card {
+            background: var(--color-bg);
+            border: 1px solid var(--color-border-lighter);
+            border-radius: 8px;
+            padding: 1rem 1.25rem;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .index-card:hover {
+            border-color: var(--color-primary);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            transform: translateY(-1px);
+        }
+
+        .index-card-title {
+            font-weight: 600;
+            color: var(--color-link);
+            margin-bottom: 0.35rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .index-card-folder {
+            font-size: 0.7rem;
+            color: var(--color-text-light);
+            font-weight: normal;
+            background: var(--color-border-lighter);
+            padding: 0.15rem 0.4rem;
+            border-radius: 3px;
+        }
+
+        .index-card-snippet {
+            font-size: 0.85rem;
+            color: var(--color-text-muted);
+            line-height: 1.5;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .index-folder-section {
+            margin-bottom: 1.5rem;
+        }
+
+        .index-folder-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--color-text);
+            margin-bottom: 0.75rem;
+            padding-left: 1.5rem;
+            position: relative;
+        }
+
+        .index-folder-title::before {
+            content: "📁";
+            position: absolute;
+            left: 0;
+        }
+
+        .index-list {
+            list-style: none;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 0.25rem 1.5rem;
+        }
+
+        .index-list a {
+            color: var(--color-link);
+            text-decoration: none;
+            padding: 0.3rem 0;
+            display: block;
+        }
+
+        .index-list a:hover {
+            text-decoration: underline;
+        }
+
+        /* ===== TOC Sidebar ===== */
+        .toc-sidebar {
+            position: fixed;
+            top: calc(var(--header-height) + 20px);
+            right: max(20px, calc((100vw - var(--content-max-width) - var(--sidebar-width)) / 2 - var(--toc-width) - 40px));
+            width: var(--toc-width);
+            max-height: calc(100vh - var(--header-height) - 40px);
+            overflow-y: auto;
+            background: var(--color-bg);
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            padding: 0.75rem;
+            font-size: 0.85rem;
+            z-index: 50;
+            scrollbar-width: thin;
+        }
+
+        .toc-sidebar::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .toc-sidebar::-webkit-scrollbar-thumb {
+            background: var(--color-border-light);
+            border-radius: 2px;
+        }
+
+        .toc-title {
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            padding-bottom: 0.35rem;
+            border-bottom: 1px solid var(--color-border-light);
+            font-size: 0.9rem;
+            color: var(--color-text);
+        }
+
+        .toc-sidebar ul {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .toc-sidebar li {
+            margin: 0.15rem 0;
+            line-height: 1.4;
+        }
+
+        .toc-sidebar a {
+            color: var(--color-link);
+            text-decoration: none;
+            display: block;
+            padding: 0.15rem 0;
+            transition: color 0.1s;
+        }
+
+        .toc-sidebar a:hover {
+            text-decoration: underline;
+        }
+
+        .toc-sidebar a.active {
+            font-weight: 600;
+            color: var(--color-text);
+        }
+
+        /* ===== Infobox ===== */
+        .infobox {
+            float: right;
+            clear: right;
+            margin: 0 0 1rem 1.5rem;
+            width: 280px;
+            background: var(--color-bg);
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            font-size: 0.9rem;
+            overflow: hidden;
+        }
+
+        .infobox-title {
+            background: var(--color-infobox);
+            padding: 0.6rem 0.75rem;
+            text-align: center;
+            font-weight: 600;
+            font-size: 1.05rem;
+        }
+
+        .infobox table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0;
+            display: table;
+        }
+
+        .infobox tr {
+            border-bottom: 1px solid var(--color-border-lighter);
+        }
+
+        .infobox tr:last-child {
+            border-bottom: none;
+        }
+
+        .infobox th {
+            background: var(--color-border-lighter);
+            padding: 0.45rem 0.6rem;
+            text-align: left;
+            font-weight: 600;
+            width: 38%;
+            vertical-align: top;
+            border: none;
+            font-size: 0.85rem;
+        }
+
+        .infobox td {
+            padding: 0.45rem 0.6rem;
+            vertical-align: top;
+            border: none;
+        }
+
+        .infobox .tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.3rem;
+        }
+
+        .infobox .tag {
+            background: var(--color-border-light);
+            padding: 0.15rem 0.45rem;
+            border-radius: 3px;
+            font-size: 0.8rem;
+        }
+
+        /* ===== Responsive ===== */
+        @media (max-width: 1400px) {
+            .toc-sidebar {
+                position: static;
+                float: right;
+                margin: 0 0 1rem 1rem;
+                max-height: none;
+                width: auto;
+                max-width: 250px;
+            }
+        }
+
+        @media (max-width: 900px) {
+            .infobox,
+            .toc-sidebar {
+                float: none;
+                width: 100%;
+                max-width: none;
+                margin: 0 0 1.5rem 0;
+            }
+        }
+
+        @media (max-width: 768px) {
+            :root {
+                --sidebar-width: 0px;
+            }
+
+            .sidebar {
+                display: none;
+            }
+
+            .toc-sidebar {
+                display: none;
+            }
+
+            .main {
+                margin-left: 0;
+            }
+
+            .content {
+                padding: 1.25rem;
+            }
+
+            .header {
+                padding: 0 0.75rem;
+                gap: 0.5rem;
+            }
+
+            .logo {
+                font-size: 1.25rem;
+            }
+
+            .search-box {
+                max-width: none;
+            }
+
+            .welcome {
+                padding: 2rem 1rem;
+            }
+
+            .drop-zone {
+                padding: 2rem 1.5rem;
+            }
+
+            .index-stats {
+                gap: 2rem;
+            }
+
+            .index-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .btn {
+                padding: 0.5rem 0.75rem;
+                font-size: 0.85rem;
+            }
+
+            .content h1 {
+                font-size: 1.6rem;
+            }
+
+            .content h2 {
+                font-size: 1.3rem;
+            }
+        }
+
+        /* ===== Print ===== */
+        @media print {
+            .header,
+            .sidebar,
+            .toc-sidebar,
+            .index-search-prompt {
+                display: none !important;
+            }
+
+            .main {
+                margin-left: 0;
+            }
+
+            .content {
+                max-width: none;
+                padding: 0;
+            }
+
+            .infobox {
+                float: none;
+                width: 100%;
+                margin: 0 0 1rem 0;
+            }
+
+            .content a[target="_blank"]::after {
+                content: " (" attr(href) ")";
+                font-size: 0.8em;
+            }
+        }
+
+        /* ===== Accessibility ===== */
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto;
+            }
+
+            *, *::before, *::after {
+                transition: none !important;
+                animation: none !important;
+            }
+        }
+
+        /* Focus styles */
+        :focus-visible {
+            outline: 2px solid var(--color-primary);
+            outline-offset: 2px;
+        }
+
+        /* Skip link */
+        .skip-link {
+            position: absolute;
+            top: -40px;
+            left: 0;
+            background: var(--color-primary);
+            color: white;
+            padding: 0.5rem 1rem;
+            z-index: 1000;
+            text-decoration: none;
+        }
+
+        .skip-link:focus {
+            top: 0;
+        }
+    </style>
+</head>
+<body>
+    <a href="#content" class="skip-link">Skip to content</a>
+
+    <header class="header">
+        <a href="#" class="logo" id="home-link" title="Go to home page">
+            Markdown<span>Wiki</span>
+        </a>
+        <div class="search-box">
+            <input type="text" id="search" placeholder="Search content..." aria-label="Search all content" autocomplete="off" spellcheck="false">
+            <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
+        </div>
+        <button class="btn" id="load-folder" aria-label="Load markdown folder">Load Folder</button>
+        <input type="file" id="folder-input" webkitdirectory multiple hidden aria-hidden="true">
+    </header>
+
+    <div class="container">
+        <aside class="sidebar" role="navigation" aria-label="Page navigation">
+            <h3>Pages</h3>
+            <ul class="file-list" id="file-list" role="list">
+                <li><em style="color: var(--color-text-light)">No files loaded</em></li>
+            </ul>
+        </aside>
+
+        <main class="main" role="main">
+            <article class="content" id="content">
+                <div class="welcome">
+                    <h1>MarkdownWiki</h1>
+                    <p>Browse your markdown files like Wikipedia</p>
+
+                    <div class="drop-zone" id="drop-zone" role="button" tabindex="0" aria-label="Load markdown folder">
+                        <div class="drop-zone-icon">📂</div>
+                        <p>Click to select a folder</p>
+                        <p class="hint">or drag and drop markdown files</p>
+                    </div>
+
+                    <p class="keyboard-hint">
+                        Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to search
+                    </p>
+                </div>
+            </article>
+        </main>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        // ===== State =====
+        const files = new Map();
+        let currentFile = null;
+        let fuseIndex = null;
+        let searchSelectedIndex = -1;
+        let scrollSpyCleanup = null;
+
+        // ===== DOM Elements =====
+        const $ = (sel) => document.querySelector(sel);
+        const content = $('#content');
+        const fileList = $('#file-list');
+        const searchInput = $('#search');
+        const searchResults = $('#search-results');
+        const dropZone = $('#drop-zone');
+        const loadBtn = $('#load-folder');
+        const homeLink = $('#home-link');
+        const folderInput = $('#folder-input');
+
+        // ===== Feature Detection =====
+        const hasFileSystemAPI = 'showDirectoryPicker' in window;
+
+        // ===== Utilities =====
+        const escapeHtml = (text) => {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        };
+
+        const decodeHtml = (html) => {
+            const txt = document.createElement('textarea');
+            txt.innerHTML = html;
+            return txt.value;
+        };
+
+        const escapeAttr = (str) => String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        const slugify = (text) => text.toLowerCase()
+            .replace(/[^\w]+/g, '-')
+            .replace(/^-|-$/g, '');
+
+        const safeEncode = (str) => escapeHtml(decodeHtml(String(str)));
+
+        // ===== Markdown Setup =====
+        marked.setOptions({ breaks: true, gfm: true });
+
+        const renderer = new marked.Renderer();
+        renderer.link = function({ href, title, text }) {
+            if (!href) return text || '';
+
+            if (href.startsWith('http://') || href.startsWith('https://')) {
+                const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
+                return `<a href="${escapeAttr(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text || href}</a>`;
+            }
+
+            if (href.startsWith('mailto:')) {
+                return `<a href="${escapeAttr(href)}">${text || href}</a>`;
+            }
+
+            if (href.startsWith('#')) {
+                return `<a href="${escapeAttr(href)}">${text || href}</a>`;
+            }
+
+            const hashIndex = href.indexOf('#');
+            const pagePart = hashIndex > -1 ? href.slice(0, hashIndex) : href;
+            const anchorPart = hashIndex > -1 ? href.slice(hashIndex + 1) : '';
+            const targetName = pagePart.replace(/\.md$/i, '');
+            const exists = targetName ? findFileByName(targetName) : true;
+            const className = exists ? 'internal-link' : 'internal-link not-found';
+
+            return `<a href="#" class="${className}" data-page="${encodeURIComponent(targetName)}" data-anchor="${encodeURIComponent(anchorPart)}">${text || href}</a>`;
+        };
+
+        marked.setOptions({ renderer });
+
+        // ===== Math Processing =====
+        const mathPlaceholders = new Map();
+        let mathCounter = 0;
+
+        function protectMath(text) {
+            mathPlaceholders.clear();
+            mathCounter = 0;
+
+            text = text.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => {
+                const id = `%%MATHBLOCK${mathCounter++}%%`;
+                mathPlaceholders.set(id, { math: math.trim(), display: true });
+                return id;
+            });
+
+            text = text.replace(/(?<!\$)\$(?!\$)([^\$\n]+?)\$(?!\$)/g, (_, math) => {
+                const id = `%%MATHINLINE${mathCounter++}%%`;
+                mathPlaceholders.set(id, { math: math.trim(), display: false });
+                return id;
+            });
+
+            return text;
+        }
+
+        function renderMath(html) {
+            for (const [placeholder, { math, display }] of mathPlaceholders) {
+                try {
+                    const rendered = katex.renderToString(math, {
+                        displayMode: display,
+                        throwOnError: false,
+                        output: 'html'
+                    });
+                    html = html.replace(placeholder, rendered);
+                } catch (e) {
+                    const escaped = escapeHtml(math);
+                    html = html.replace(placeholder,
+                        display ? `<pre class="math-error">${escaped}</pre>` : `<code class="math-error">${escaped}</code>`
+                    );
+                }
+            }
+            return html;
+        }
+
+        // ===== Content Processing =====
+        const convertWikiLinks = (text) => text.replace(
+            /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+            (_, target, display) => `[${display || target}](${target})`
+        );
+
+        function parseFrontmatter(text) {
+            const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+            if (match) {
+                try {
+                    return { frontmatter: jsyaml.load(match[1]), body: match[2] };
+                } catch (e) {
+                    console.warn('YAML parse error:', e);
+                }
+            }
+            return { frontmatter: null, body: text };
+        }
+
+        function renderInfobox(frontmatter, fileName) {
+            if (!frontmatter || Object.keys(frontmatter).length === 0) return '';
+
+            const title = frontmatter.title || fileName;
+            const fieldOrder = ['description', 'author', 'date', 'created', 'updated', 'modified', 'tags', 'categories', 'status', 'type', 'version'];
+            const skip = new Set(['title']);
+
+            const formatValue = (key, value) => {
+                if (Array.isArray(value)) {
+                    return `<div class="tags">${value.map(v => `<span class="tag">${safeEncode(v)}</span>`).join('')}</div>`;
+                }
+                if (value instanceof Date) {
+                    return safeEncode(value.toLocaleDateString());
+                }
+                if (typeof value === 'object' && value !== null) {
+                    return `<pre style="margin:0;font-size:0.8rem;white-space:pre-wrap">${safeEncode(JSON.stringify(value, null, 2))}</pre>`;
+                }
+                if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+                    const date = new Date(value);
+                    if (!isNaN(date)) return safeEncode(date.toLocaleDateString());
+                }
+                return safeEncode(value);
+            };
+
+            const formatKey = (key) => key.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+            let rows = '';
+            const added = new Set();
+
+            for (const key of fieldOrder) {
+                if (frontmatter[key] !== undefined && !skip.has(key)) {
+                    rows += `<tr><th>${formatKey(key)}</th><td>${formatValue(key, frontmatter[key])}</td></tr>`;
+                    added.add(key);
+                }
+            }
+
+            for (const [key, value] of Object.entries(frontmatter)) {
+                if (!added.has(key) && !skip.has(key)) {
+                    rows += `<tr><th>${formatKey(key)}</th><td>${formatValue(key, value)}</td></tr>`;
+                }
+            }
+
+            if (!rows) return '';
+
+            return `<div class="infobox"><div class="infobox-title">${safeEncode(title)}</div><table>${rows}</table></div>`;
+        }
+
+        // ===== File Management =====
+        function findFileByName(name) {
+            const searchName = name.toLowerCase().replace(/\.md$/i, '');
+
+            // First try exact path match
+            for (const [path, file] of files) {
+                const pathWithoutExt = path.toLowerCase().replace(/\.md$/i, '');
+                if (pathWithoutExt === searchName || pathWithoutExt.endsWith('/' + searchName)) {
+                    return path;
+                }
+            }
+
+            // Then try filename only match
+            for (const [path, file] of files) {
+                if (file.name.toLowerCase() === searchName) {
+                    return path;
+                }
+            }
+
+            // Try partial path match (e.g., "notes/file" matches "folder/notes/file")
+            for (const [path, file] of files) {
+                const pathWithoutExt = path.toLowerCase().replace(/\.md$/i, '');
+                if (pathWithoutExt.includes(searchName)) {
+                    return path;
+                }
+            }
+
+            return null;
+        }
+
+        async function loadFolder() {
+            if (hasFileSystemAPI) {
+                try {
+                    const dirHandle = await window.showDirectoryPicker();
+                    files.clear();
+                    await processDirectory(dirHandle, '');
+                    finishLoading();
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        folderInput.click();
+                    }
+                }
+            } else {
+                folderInput.click();
+            }
+        }
+
+        async function handleFolderInput(e) {
+            const filesList = e.target.files;
+            if (!filesList.length) return;
+
+            files.clear();
+
+            for (const file of filesList) {
+                if (file.name.endsWith('.md')) {
+                    const fileContent = await file.text();
+                    const path = file.webkitRelativePath || file.name;
+                    const parts = path.split('/');
+                    const folder = parts.length > 2 ? parts.slice(1, -1).join('/') : 'Root';
+
+                    files.set(path, {
+                        name: file.name.replace(/\.md$/, ''),
+                        content: fileContent,
+                        folder
+                    });
+                }
+            }
+
+            finishLoading();
+            folderInput.value = '';
+        }
+
+        function finishLoading() {
+            renderFileList();
+            buildSearchIndex();
+            renderIndexPage();
+        }
+
+        async function processDirectory(dirHandle, path) {
+            for await (const entry of dirHandle.values()) {
+                const entryPath = path ? `${path}/${entry.name}` : entry.name;
+
+                if (entry.kind === 'file' && entry.name.endsWith('.md')) {
+                    const file = await entry.getFile();
+                    files.set(entryPath, {
+                        name: entry.name.replace(/\.md$/, ''),
+                        content: await file.text(),
+                        folder: path || 'Root'
+                    });
+                } else if (entry.kind === 'directory' && !entry.name.startsWith('.')) {
+                    await processDirectory(entry, entryPath);
+                }
+            }
+        }
+
+        async function handleDrop(e) {
+            e.preventDefault();
+            dropZone?.classList.remove('drag-over');
+            files.clear();
+
+            if (hasFileSystemAPI && e.dataTransfer.items) {
+                try {
+                    for (const item of e.dataTransfer.items) {
+                        if (item.kind === 'file') {
+                            const entry = await item.getAsFileSystemHandle();
+                            if (entry.kind === 'directory') {
+                                await processDirectory(entry, '');
+                            } else if (entry.name.endsWith('.md')) {
+                                const file = await entry.getFile();
+                                files.set(entry.name, {
+                                    name: entry.name.replace(/\.md$/, ''),
+                                    content: await file.text(),
+                                    folder: 'Root'
+                                });
+                            }
+                        }
+                    }
+                    finishLoading();
+                    return;
+                } catch (err) {
+                    console.log('Fallback to dataTransfer.files');
+                }
+            }
+
+            for (const file of e.dataTransfer.files) {
+                if (file.name.endsWith('.md')) {
+                    files.set(file.name, {
+                        name: file.name.replace(/\.md$/, ''),
+                        content: await file.text(),
+                        folder: 'Root'
+                    });
+                }
+            }
+
+            finishLoading();
+        }
+
+        // ===== Search =====
+        function buildSearchIndex() {
+            const searchData = [];
+
+            for (const [path, file] of files) {
+                const { body } = parseFrontmatter(file.content);
+                const plainContent = body
+                    .replace(/```[\s\S]*?```/g, '')
+                    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, '$2$1')
+                    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+                    .replace(/[#*_`~]/g, '')
+                    .replace(/&[#\w]+;/g, m => decodeHtml(m))
+                    .replace(/\n+/g, ' ')
+                    .trim();
+
+                searchData.push({ path, name: file.name, folder: file.folder, content: plainContent });
+            }
+
+            fuseIndex = new Fuse(searchData, {
+                keys: [{ name: 'name', weight: 2 }, { name: 'content', weight: 1 }],
+                includeMatches: true,
+                threshold: 0.4,
+                ignoreLocation: true,
+                minMatchCharLength: 2
+            });
+        }
+
+        function performSearch(query) {
+            if (!query || query.length < 2 || !fuseIndex) {
+                hideSearchResults();
+                renderFileList(query);
+                return;
+            }
+
+            const results = fuseIndex.search(query, { limit: 10 });
+            searchSelectedIndex = -1;
+
+            if (results.length === 0) {
+                searchResults.innerHTML = '<div class="search-no-results">No results found</div>';
+                searchResults.classList.add('active');
+                return;
+            }
+
+            let html = '';
+            results.forEach((result, index) => {
+                const { item, matches } = result;
+                const snippet = getSnippet(item.content, matches, query);
+
+                html += `
+                    <div class="search-result" data-index="${index}" data-path="${encodeURIComponent(item.path)}" role="option">
+                        <div class="search-result-title">
+                            ${safeEncode(item.name)}
+                            ${item.folder !== 'Root' ? `<span class="search-result-folder">${safeEncode(item.folder)}</span>` : ''}
+                        </div>
+                        <div class="search-result-snippet">${snippet}</div>
+                    </div>
+                `;
+            });
+
+            html += '<div class="search-hint">↑↓ Navigate • Enter to select • Esc to close</div>';
+            searchResults.innerHTML = html;
+            searchResults.classList.add('active');
+        }
+
+        function getSnippet(content, matches, query) {
+            const contentMatch = matches?.find(m => m.key === 'content');
+
+            if (contentMatch && contentMatch.indices.length > 0) {
+                const [start] = contentMatch.indices[0];
+                const snippetStart = Math.max(0, start - 40);
+                const snippetEnd = Math.min(content.length, start + 160);
+
+                let snippet = content.slice(snippetStart, snippetEnd);
+                if (snippetStart > 0) snippet = '...' + snippet;
+                if (snippetEnd < content.length) snippet += '...';
+
+                return highlightMatches(snippet, query);
+            }
+
+            const snippet = content.slice(0, 200) + (content.length > 200 ? '...' : '');
+            return highlightMatches(snippet, query);
+        }
+
+        function highlightMatches(text, query) {
+            const escaped = escapeHtml(text);
+            const words = query.toLowerCase().split(/\s+/).filter(w => w.length >= 2);
+            if (words.length === 0) return escaped;
+
+            const pattern = new RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+            return escaped.replace(pattern, '<mark>$1</mark>');
+        }
+
+        function hideSearchResults() {
+            searchResults.classList.remove('active');
+            searchSelectedIndex = -1;
+        }
+
+        function selectSearchResult(index) {
+            const items = searchResults.querySelectorAll('.search-result');
+            items.forEach((item, i) => item.classList.toggle('selected', i === index));
+            if (index >= 0 && items[index]) items[index].scrollIntoView({ block: 'nearest' });
+        }
+
+        function navigateSearchResults(direction) {
+            const items = searchResults.querySelectorAll('.search-result');
+            if (items.length === 0) return;
+
+            searchSelectedIndex = direction === 'down'
+                ? Math.min(searchSelectedIndex + 1, items.length - 1)
+                : Math.max(searchSelectedIndex - 1, 0);
+
+            selectSearchResult(searchSelectedIndex);
+        }
+
+        function activateSearchResult() {
+            const items = searchResults.querySelectorAll('.search-result');
+            if (searchSelectedIndex >= 0 && items[searchSelectedIndex]) {
+                loadFile(decodeURIComponent(items[searchSelectedIndex].dataset.path));
+                hideSearchResults();
+                searchInput.blur();
+            }
+        }
+
+        // ===== Rendering =====
+        function renderIndexPage() {
+            const existingToc = $('.toc-sidebar');
+            if (existingToc) existingToc.remove();
+            if (scrollSpyCleanup) { scrollSpyCleanup(); scrollSpyCleanup = null; }
+
+            currentFile = null;
+            renderFileList('');
+
+            const folders = new Map();
+            const allFiles = [];
+
+            for (const [path, file] of files) {
+                const folder = file.folder || 'Root';
+                if (!folders.has(folder)) folders.set(folder, []);
+
+                const { frontmatter, body } = parseFrontmatter(file.content);
+                const description = frontmatter?.description || '';
+                const snippet = (description || body
+                    .replace(/^#.*$/m, '')
+                    .replace(/```[\s\S]*?```/g, '')
+                    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, '$2$1')
+                    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+                    .replace(/[#*_`~>\-]/g, '')
+                    .replace(/\n+/g, ' ')
+                    .trim()
+                ).slice(0, 150);
+
+                const fileData = {
+                    path,
+                    name: file.name,
+                    folder,
+                    snippet: snippet + (snippet.length >= 150 ? '...' : ''),
+                    title: frontmatter?.title || file.name
+                };
+
+                folders.get(folder).push(fileData);
+                allFiles.push(fileData);
+            }
+
+            const sortedFolders = Array.from(folders.keys()).sort((a, b) => {
+                if (a === 'Root') return -1;
+                if (b === 'Root') return 1;
+                return a.localeCompare(b);
+            });
+
+            let html = `
+                <div class="index-page">
+                    <div class="index-header">
+                        <h1>Welcome to Your Wiki</h1>
+                        <p>Browse and search your markdown documents</p>
+                        <div class="index-stats">
+                            <div class="index-stat">
+                                <div class="index-stat-value">${files.size}</div>
+                                <div class="index-stat-label">Pages</div>
+                            </div>
+                            <div class="index-stat">
+                                <div class="index-stat-value">${folders.size}</div>
+                                <div class="index-stat-label">Folders</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="index-search-prompt">
+                        <p>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to search all content</p>
+                    </div>
+            `;
+
+            if (allFiles.length > 0) {
+                html += `<div class="index-section"><h2>Pages</h2><div class="index-grid">`;
+                for (const file of allFiles.slice(0, 6)) {
+                    html += `
+                        <div class="index-card" data-path="${encodeURIComponent(file.path)}">
+                            <div class="index-card-title">
+                                ${safeEncode(file.title)}
+                                ${file.folder !== 'Root' ? `<span class="index-card-folder">${safeEncode(file.folder)}</span>` : ''}
+                            </div>
+                            <div class="index-card-snippet">${safeEncode(file.snippet) || 'No description'}</div>
+                        </div>
+                    `;
+                }
+                html += `</div></div>`;
+            }
+
+            if (sortedFolders.length > 0) {
+                html += `<div class="index-section"><h2>All Pages by Folder</h2>`;
+                for (const folder of sortedFolders) {
+                    const folderFiles = folders.get(folder).sort((a, b) => a.name.localeCompare(b.name));
+                    html += `
+                        <div class="index-folder-section">
+                            <div class="index-folder-title">${safeEncode(folder)}</div>
+                            <ul class="index-list">
+                                ${folderFiles.map(f => `<li><a href="#" data-path="${encodeURIComponent(f.path)}">${safeEncode(f.title)}</a></li>`).join('')}
+                            </ul>
+                        </div>
+                    `;
+                }
+                html += `</div>`;
+            }
+
+            html += `</div>`;
+
+            content.innerHTML = html;
+            document.title = 'Home - MarkdownWiki';
+            window.scrollTo(0, 0);
+
+            content.querySelectorAll('.index-card, .index-list a').forEach(el => {
+                el.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const path = decodeURIComponent(el.dataset.path);
+                    if (path) loadFile(path);
+                });
+            });
+        }
+
+        function renderFileList(filter = '') {
+            const filterLower = filter.toLowerCase();
+            const folders = new Map();
+
+            for (const [path, file] of files) {
+                if (filter && !file.name.toLowerCase().includes(filterLower)) continue;
+                const folder = file.folder || 'Root';
+                if (!folders.has(folder)) folders.set(folder, []);
+                folders.get(folder).push({ path, ...file });
+            }
+
+            const sortedFolders = Array.from(folders.keys()).sort();
+            let html = '';
+
+            for (const folder of sortedFolders) {
+                const folderFiles = folders.get(folder).sort((a, b) => a.name.localeCompare(b.name));
+
+                if (sortedFolders.length > 1 || folder !== 'Root') {
+                    html += `<li class="folder-name">${safeEncode(folder)}</li>`;
+                }
+
+                for (const file of folderFiles) {
+                    const isActive = currentFile === file.path ? 'active' : '';
+                    html += `<li><a href="#" class="${isActive}" data-path="${encodeURIComponent(file.path)}" title="${escapeAttr(decodeHtml(file.name))}">${safeEncode(file.name)}</a></li>`;
+                }
+            }
+
+            fileList.innerHTML = html || '<li><em style="color: var(--color-text-light)">No matching files</em></li>';
+        }
+
+        function loadFile(path) {
+            const file = files.get(path);
+            if (!file) return;
+
+            currentFile = path;
+
+            const { frontmatter, body } = parseFrontmatter(file.content);
+            const pageTitle = frontmatter?.title || file.name;
+
+            const tocItems = [];
+            const tocRenderer = new marked.Renderer();
+
+            tocRenderer.heading = function(arg1, arg2, arg3) {
+                // Handle both old and new marked API styles
+                let text, depth;
+                if (typeof arg1 === 'object' && arg1 !== null) {
+                    // New API: object with properties
+                    text = arg1.text || arg1.raw || '';
+                    depth = arg1.depth || arg1.level || 1;
+                } else {
+                    // Old API: positional arguments (text, level, raw)
+                    text = arg1 || '';
+                    depth = arg2 || 1;
+                }
+
+                const plainText = decodeHtml(String(text).replace(/<[^>]*>/g, ''));
+                const slug = slugify(plainText);
+
+                if (depth <= 3) tocItems.push({ text: plainText, level: depth, slug });
+                return `<h${depth} id="${slug}">${escapeHtml(plainText)}</h${depth}>`;
+            };
+
+            tocRenderer.link = renderer.link;
+
+            const processed = renderMath(
+                marked.parse(convertWikiLinks(protectMath(body)), { renderer: tocRenderer })
+            );
+
+            const infoboxHtml = renderInfobox(frontmatter, file.name);
+
+            const existingToc = $('.toc-sidebar');
+            if (existingToc) existingToc.remove();
+
+            if (tocItems.length > 2) {
+                const tocEl = document.createElement('nav');
+                tocEl.className = 'toc-sidebar';
+                tocEl.setAttribute('aria-label', 'Table of contents');
+
+                let tocHtml = '<div class="toc-title">Contents</div><ul>';
+                for (const item of tocItems) {
+                    const indent = item.level > 1 ? ` style="padding-left: ${(item.level - 1) * 0.75}rem"` : '';
+                    tocHtml += `<li${indent}><a href="#${item.slug}" data-slug="${item.slug}">${escapeHtml(item.text)}</a></li>`;
+                }
+                tocEl.innerHTML = tocHtml + '</ul>';
+                document.body.appendChild(tocEl);
+
+                setupScrollSpy(tocItems);
+            }
+
+            content.innerHTML = infoboxHtml + processed;
+            renderFileList(searchInput.value);
+            window.scrollTo(0, 0);
+            document.title = `${decodeHtml(pageTitle)} - MarkdownWiki`;
+        }
+
+        // ===== Scroll Spy =====
+        function setupScrollSpy(tocItems) {
+            if (scrollSpyCleanup) scrollSpyCleanup();
+
+            const headings = tocItems.map(item => document.getElementById(item.slug)).filter(Boolean);
+            if (headings.length === 0) return;
+
+            const tocLinks = document.querySelectorAll('.toc-sidebar a[data-slug]');
+
+            function updateActiveLink() {
+                const scrollPos = window.scrollY + 100;
+                let activeSlug = headings[0]?.id;
+
+                for (const heading of headings) {
+                    if (heading.offsetTop <= scrollPos) activeSlug = heading.id;
+                    else break;
+                }
+
+                tocLinks.forEach(link => link.classList.toggle('active', link.dataset.slug === activeSlug));
+            }
+
+            let ticking = false;
+            function onScroll() {
+                if (!ticking) {
+                    requestAnimationFrame(() => { updateActiveLink(); ticking = false; });
+                    ticking = true;
+                }
+            }
+
+            window.addEventListener('scroll', onScroll, { passive: true });
+            updateActiveLink();
+
+            scrollSpyCleanup = () => window.removeEventListener('scroll', onScroll);
+        }
+
+        // ===== Event Listeners =====
+        loadBtn.addEventListener('click', loadFolder);
+        folderInput.addEventListener('change', handleFolderInput);
+
+        homeLink.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (files.size > 0) renderIndexPage();
+        });
+
+        let searchTimeout = null;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => performSearch(e.target.value), 150);
+        });
+
+        searchInput.addEventListener('keydown', (e) => {
+            if (!searchResults.classList.contains('active')) return;
+
+            switch (e.key) {
+                case 'ArrowDown': e.preventDefault(); navigateSearchResults('down'); break;
+                case 'ArrowUp': e.preventDefault(); navigateSearchResults('up'); break;
+                case 'Enter': e.preventDefault(); if (searchSelectedIndex >= 0) activateSearchResult(); break;
+                case 'Escape': e.preventDefault(); hideSearchResults(); searchInput.blur(); break;
+            }
+        });
+
+        searchResults.addEventListener('click', (e) => {
+            const result = e.target.closest('.search-result');
+            if (result) {
+                loadFile(decodeURIComponent(result.dataset.path));
+                hideSearchResults();
+                searchInput.value = '';
+            }
+        });
+
+        searchInput.addEventListener('blur', () => setTimeout(hideSearchResults, 200));
+        searchInput.addEventListener('focus', () => {
+            if (searchInput.value.length >= 2) performSearch(searchInput.value);
+        });
+
+        fileList.addEventListener('click', (e) => {
+            const link = e.target.closest('a[data-path]');
+            if (link) {
+                e.preventDefault();
+                loadFile(decodeURIComponent(link.dataset.path));
+            }
+        });
+
+        content.addEventListener('click', (e) => {
+            const link = e.target.closest('a.internal-link');
+            if (link) {
+                e.preventDefault();
+                const pageName = decodeURIComponent(link.dataset.page || '');
+                const anchor = decodeURIComponent(link.dataset.anchor || '');
+
+                if (pageName) {
+                    const path = findFileByName(pageName);
+                    if (path) {
+                        loadFile(path);
+                        if (anchor) {
+                            setTimeout(() => {
+                                const el = document.getElementById(slugify(anchor));
+                                el?.scrollIntoView({ behavior: 'smooth' });
+                            }, 50);
+                        }
+                    } else {
+                        console.warn(`Page not found: "${pageName}"`);
+                    }
+                } else if (anchor) {
+                    const el = document.getElementById(slugify(anchor));
+                    el?.scrollIntoView({ behavior: 'smooth' });
+                }
+            }
+        });
+
+        dropZone?.addEventListener('click', loadFolder);
+        dropZone?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); loadFolder(); }
+        });
+
+        document.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone?.classList.add('drag-over');
+        });
+
+        document.addEventListener('dragleave', (e) => {
+            if (!e.relatedTarget || e.relatedTarget === document) {
+                dropZone?.classList.remove('drag-over');
+            }
+        });
+
+        document.addEventListener('drop', handleDrop);
+
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+                e.preventDefault();
+                searchInput.focus();
+                searchInput.select();
+            }
+        });
+
+    })();
+    </script>
+</body>
+</html>
